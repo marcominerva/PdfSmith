@@ -1,15 +1,33 @@
-﻿using PdfSmith.HealthChecks;
+﻿using Microsoft.Playwright;
+using PdfSmith.HealthChecks;
 
 namespace PdfSmith.BackgroundServices;
 
-public class InstallPlaywrightBackgroundService(PlaywrightHealthCheck playwrightHealthCheck, ILogger<InstallPlaywrightBackgroundService> logger) : BackgroundService
+public class InstallPlaywrightBackgroundService(PlaywrightHealthCheck playwrightHealthCheck, IConfiguration configuration, ILogger<InstallPlaywrightBackgroundService> logger) : BackgroundService
 {
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // On Windows, it is installed in %USERPROFILE%\AppData\Local\ms-playwright by default.
-        // We can use PLAYWRIGHT_BROWSERS_PATH environment variable to change the default location.
-        var returnCode = -1;
+        if (configuration.GetValue<bool>("Playwright:UsePreinstalledBrowser"))
+        {
+            try
+            {
+                using var playwright = await Playwright.CreateAsync();
+                await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true });
 
+                await browser.CloseAsync();
+
+                playwrightHealthCheck.Status = PlaywrightStatus.Installed;
+            }
+            catch (PlaywrightException ex)
+            {
+                logger.LogError(ex, "Could not launch the preinstalled Chromium browser");
+                playwrightHealthCheck.Status = PlaywrightStatus.Error;
+            }
+
+            return;
+        }
+
+        var returnCode = -1;
         try
         {
             returnCode = Microsoft.Playwright.Program.Main(["install", "chromium"]);
@@ -26,7 +44,5 @@ public class InstallPlaywrightBackgroundService(PlaywrightHealthCheck playwright
         };
 
         playwrightHealthCheck.Status = playwrightStatus;
-
-        return Task.CompletedTask;
     }
 }

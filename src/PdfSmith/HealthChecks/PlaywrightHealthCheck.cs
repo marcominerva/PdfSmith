@@ -11,7 +11,7 @@ public class PlaywrightHealthCheck : IHealthCheck
         => Status switch
         {
             PlaywrightStatus.Unknown => Task.FromResult(HealthCheckResult.Unhealthy("Playwright isn't ready yet.")),
-            PlaywrightStatus.Error => Task.FromResult(HealthCheckResult.Unhealthy("Error during Playwright installation.")),
+            PlaywrightStatus.Error => Task.FromResult(HealthCheckResult.Unhealthy("Chromium installation or startup verification failed.")),
             PlaywrightStatus.Installed => Task.FromResult(HealthCheckResult.Healthy()),
             _ => throw new UnreachableException()
         };

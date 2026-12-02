@@ -1,0 +1,10 @@
+**
+!Dockerfile
+!Directory.Build.props
+!global.json
+!src/
+!src/**
+**/bin/
+**/obj/
+**/*.pubxml.user
+**/appsettings.Development.json

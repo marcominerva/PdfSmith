@@ -1,0 +1,110 @@
+name: Deploy distroless container on Azure
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Push the verified image to ACR and deploy it to App Service (master only)
+        type: boolean
+        default: false
+
+env:
+  AZURE_WEBAPP_NAME: pdfsmith
+  IMAGE_REPOSITORY: pdfsmith
+  IMAGE_TAG: distroless-${{ github.sha }}
+
+jobs:
+  build-and-deploy:
+    name: Build, verify and optionally deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: pdfsmith-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+    - name: Require master for deployment
+      if: inputs.deploy && github.ref != 'refs/heads/master'
+      run: |
+        echo '::error::Select the master branch to deploy to App Service.'
+        exit 1
+
+    - name: Checkout repository
+      uses: actions/checkout@v6
+      with:
+        persist-credentials: false
+
+    - name: Build distroless container image
+      run: docker build --platform linux/amd64 --tag "$IMAGE_REPOSITORY:$IMAGE_TAG" .
+
+    - name: Verify ASP.NET Core and offline PDF rendering in the final image
+      run: |
+        docker run --rm --network none --entrypoint dotnet "$IMAGE_REPOSITORY:$IMAGE_TAG" --list-runtimes \
+          | grep -E '^Microsoft\.AspNetCore\.App 11\.'
+
+        docker run --rm --network none -i \
+          --entrypoint /app/.playwright/node/linux-x64/node "$IMAGE_REPOSITORY:$IMAGE_TAG" - <<'JS'
+        const assert = require('node:assert/strict');
+        const { existsSync } = require('node:fs');
+        const { chromium } = require('/app/.playwright/package');
+        (async () => {
+          assert.notEqual(process.getuid(), 0, 'The final image must run as a non-root user');
+          assert.equal(existsSync('/bin/sh'), false, 'Unexpected shell in the final image');
+          assert.equal(existsSync('/usr/bin/apt-get'), false, 'Unexpected APT in the final image');
+
+          const browser = await chromium.launch({ headless: true });
+          try {
+            const page = await browser.newPage();
+            await page.setContent('<h1 style="font-family: Liberation Serif, serif">Hello World!</h1>');
+            const pdf = await page.pdf({ format: 'A4' });
+            assert.equal(pdf.subarray(0, 5).toString('ascii'), '%PDF-');
+            assert.match(pdf.toString('latin1'), /LiberationSerif/, 'Expected Liberation Serif in the generated PDF');
+          } finally {
+            await browser.close();
+          }
+        })().catch(error => {
+          console.error(error);
+          process.exitCode = 1;
+        });
+        JS
+
+    - name: Sign in to Azure with OIDC
+      if: inputs.deploy
+      uses: azure/login@v2
+      with:
+        client-id: ${{ secrets.AZURE_CLIENT_ID }}
+        tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+        subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+    - name: Push image to Azure Container Registry
+      if: inputs.deploy
+      id: image
+      env:
+        ACR_NAME: ${{ vars.AZURE_ACR_NAME }}
+      run: |
+        : "${ACR_NAME:?Set the AZURE_ACR_NAME repository variable}"
+        registry=$(az acr show --name "$ACR_NAME" --query loginServer --output tsv)
+        az acr login --name "$ACR_NAME"
+        image="$registry/$IMAGE_REPOSITORY:$IMAGE_TAG"
+        docker tag "$IMAGE_REPOSITORY:$IMAGE_TAG" "$image"
+        docker push "$image"
+        echo "name=$image" >> "$GITHUB_OUTPUT"
+
+    - name: Deploy verified image to App Service
+      if: inputs.deploy
+      env:
+        RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+        CONTAINER_NAME: ${{ vars.AZURE_WEBAPP_CONTAINER_NAME || 'pdfsmith' }}
+        IMAGE: ${{ steps.image.outputs.name }}
+      run: |
+        : "${RESOURCE_GROUP:?Set the AZURE_RESOURCE_GROUP repository variable}"
+        az webapp sitecontainers update \
+          --resource-group "$RESOURCE_GROUP" \
+          --name "$AZURE_WEBAPP_NAME" \
+          --container-name "$CONTAINER_NAME" \
+          --image "$IMAGE" \
+          --target-port 8080 \
+          --output none

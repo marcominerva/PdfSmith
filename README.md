@@ -22,6 +22,7 @@ A powerful REST API service that generates PDF documents from dynamic HTML templ
 ## 📋 Table of Contents
 
 - [Installation](#️-installation)
+- [Deploying to Azure App Service](#deploying-to-azure-app-service)
 - [Authentication](#-authentication)
 - [API Reference](#-api-reference)
 - [Template Engines](#-template-engines)
@@ -37,7 +38,7 @@ A powerful REST API service that generates PDF documents from dynamic HTML templ
 
 ### Prerequisites
 
-- .NET 10.0 SDK or later
+- .NET 11.0 SDK
 - Chromium browser (automatically installed via Playwright)
 
 ### Setup
@@ -72,6 +73,25 @@ dotnet run --project src/PdfSmith
 ```
 
 The API will be available at `https://localhost:7226` (or your configured port).
+
+## Deploying to Azure App Service
+
+The [standard deployment workflow](.github/workflows/deploy.yml) publishes a self-contained .NET 11 build for Linux x64 and ZIP-deploys it to the code-based App Service using the `AZURE_WEBAPP_PUBLISH_PROFILE` secret. It runs on pushes to `master` that change `src/`, or on manual dispatch. It does not build a Docker image or change the App Service Startup Command.
+
+### Distroless deployment (manual)
+
+[Deploy distroless container on Azure](.github/workflows/deploy-container.yml) uses the root [Dockerfile](Dockerfile) and runs only when started manually. The final stage uses the official .NET 11 Ubuntu 26.04 Chiseled `extra` ASP.NET Core image, with ICU and time zone data. Chisel adds the Chromium libraries and fonts prepared in an intermediate stage; the final image has no shell or package manager. No browser or OS packages are installed at startup. SQL Server remains external, and local development still installs Chromium on startup as before.
+
+Run with `deploy` unchecked first: the workflow checks the runtime and renders a PDF with Liberation Serif in the final image, without network access and as a non-root user. To push the `distroless-<commit SHA>` tag to Azure Container Registry (ACR) and update App Service, complete the setup below and then run from `master` with `deploy` checked.
+
+#### One-time container setup
+
+1. Create or select an ACR registry. Set up [OIDC federation for GitHub Actions](https://learn.microsoft.com/azure/app-service/deploy-container-github-action#generate-deployment-credentials) restricted to this repository's `master` branch. Grant that identity read access to the registry resource, permission to push images, and permission to update the App Service container.
+2. Configure the `pdfsmith` Linux App Service in [sitecontainers mode](https://learn.microsoft.com/azure/app-service/configure-sidecar) with a main container named `pdfsmith` on port `8080`. Configure the main container to pull from ACR with an App Service managed identity that has pull access. Clear the old **Startup Command** so the image entry point is used. Do not place database credentials in the image or in the workflow.
+3. Retain the existing SQL connection string in App Service, or set the `ConnectionStrings__SqlConnection` app setting for the external database. Verify network access and that the configured database identity can run the application's startup migrations. Preserve any other existing production app settings.
+4. In GitHub Actions, set the secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` and the repository variables `AZURE_ACR_NAME` (registry resource name) and `AZURE_RESOURCE_GROUP` (web app resource group). If the main container has another name, set `AZURE_WEBAPP_CONTAINER_NAME`.
+
+After deploying the container, check `/healthz/ready` and send an authenticated request to `/api/pdf`. The two workflows require different App Service modes: if you convert the existing app to custom container mode, the ZIP workflow does not switch it back to code mode. Use a separate App Service for container testing if the existing app must keep receiving automatic ZIP deployments.
 
 ## 🔐 Authentication
 
