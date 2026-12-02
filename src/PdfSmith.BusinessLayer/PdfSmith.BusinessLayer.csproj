@@ -1,22 +1,22 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
     </PropertyGroup>
 
     <ItemGroup>
         <PackageReference Include="FluentValidation" Version="12.2.0" />
-        <PackageReference Include="Handlebars.Net" Version="2.4.3" />
+        <PackageReference Include="Handlebars.Net" Version="2.5.0" />
         <PackageReference Include="Handlebars.Net.Helpers" Version="2.5.5" />
-        <PackageReference Include="Markdig" Version="1.5.1" />
-        <PackageReference Include="Microsoft.Playwright" Version="1.64.1" />
-        <PackageReference Include="OperationResultTools" Version="1.0.39" />
+        <PackageReference Include="Markdig" Version="1.6.0" />
+        <PackageReference Include="Microsoft.Playwright" Version="1.65.2" />
+        <PackageReference Include="OperationResultTools" Version="2.0.5" />
         <PackageReference Include="RazorLight" Version="2.3.1" />
-        <PackageReference Include="Scriban" Version="7.5.3" />
-        <PackageReference Include="SimpleAuthenticationTools.Abstractions" Version="3.1.14" />
-        <PackageReference Include="TinyHelpers" Version="3.3.27" />
+        <PackageReference Include="Scriban" Version="7.6.1" />
+        <PackageReference Include="SimpleAuthenticationTools.Abstractions" Version="3.1.15" />
+        <PackageReference Include="TinyHelpers" Version="3.3.28" />
     </ItemGroup>
 
     <ItemGroup>

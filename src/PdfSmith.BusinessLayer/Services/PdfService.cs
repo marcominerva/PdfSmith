@@ -11,18 +11,18 @@ public class PdfService(ITemplateService templateService, IPdfGenerator pdfGener
 {
     public async Task<Result<StreamFileContent>> GeneratePdfAsync(PdfGenerationRequest request, CancellationToken cancellationToken)
     {
-        var templateResponse = await templateService.CreateAsync(request, cancellationToken);
+        var result = await templateService.CreateAsync(request, cancellationToken);
 
-        if (!templateResponse.Success)
+        if (result is Error error)
         {
-            return Result.Fail(templateResponse.FailureReason, templateResponse.ErrorMessage!, templateResponse.ErrorDetail!, templateResponse.ValidationErrors);
+            return Result.Fail(error.FailureReason, error.ErrorMessage!, error.ErrorDetail!, error.ValidationErrors);
         }
 
-        var output = await pdfGenerator.CreateAsync(templateResponse.Content.Result, request.Options, cancellationToken);
+        var output = await pdfGenerator.CreateAsync(result.Content!.Result, request.Options, cancellationToken);
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        var fileName = request.FileName.HasValue() ? $"{Path.GetFileNameWithoutExtension(request.FileName)}.pdf" : $"{Guid.NewGuid():N}.pdf";
+        var fileName = request.FileName.HasValue() ? $"{Path.GetFileNameWithoutExtension(Path.GetFileName(request.FileName))}.pdf" : $"{Guid.NewGuid():N}.pdf";
         var streamFileContent = new StreamFileContent(output, MediaTypeNames.Application.Pdf, fileName);
 
         return streamFileContent;
